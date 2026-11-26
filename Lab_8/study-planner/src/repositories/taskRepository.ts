@@ -1,15 +1,17 @@
 import { httpClient } from '../api/httpClient'
 import type { ApiTodo, Task, TodosResponse } from '../types/task'
 
-// Мапінг з API DTO у domain model
+// Мапінг з API DTO у domain model (createdBy та createdAt — client-owned metadata)
 function toTask(dto: ApiTodo, overrides?: Partial<Task>): Task {
   return {
     id: dto.id,
     title: dto.todo,
-    description: overrides?.description ?? '',
+    description: overrides?.description ?? 'Опис завдання із навчального репозиторію',
     completed: dto.completed,
     priority: overrides?.priority ?? 'medium',
     category: overrides?.category ?? 'General',
+    createdBy: overrides?.createdBy ?? `User #${dto.userId}`,
+    createdAt: overrides?.createdAt ?? new Date('2026-10-01T10:00:00').toLocaleDateString('uk-UA'),
   }
 }
 
@@ -44,9 +46,13 @@ export const taskRepository = {
     return toTask(dto)
   },
 
-  async create(taskData: Omit<Task, 'id' | 'completed'>): Promise<Task> {
+  async create(
+    taskData: Omit<Task, 'id' | 'completed' | 'createdBy' | 'createdAt'>,
+    authorUsername: string
+  ): Promise<Task> {
     const dto = await httpClient<ApiTodo>('/todos/add', {
       method: 'POST',
+      requiresAuth: true,
       body: JSON.stringify({
         todo: taskData.title,
         completed: false,
@@ -54,13 +60,14 @@ export const taskRepository = {
       }),
     })
 
-    // DummyJSON повертає id: 255 для всіх нових записів, генеруємо унікальний локальний id при колізії
     return toTask(
       { ...dto, id: Date.now() },
       {
         description: taskData.description,
         priority: taskData.priority,
         category: taskData.category,
+        createdBy: authorUsername,
+        createdAt: new Date().toLocaleString('uk-UA'),
       }
     )
   },
@@ -73,13 +80,13 @@ export const taskRepository = {
     if (updates.title !== undefined) payload.todo = updates.title
     if (updates.completed !== undefined) payload.completed = updates.completed
 
-    // Для локально створених завдань (id > 254), яких немає в базі DummyJSON, імітуємо відповідь
     if (id > 254) {
       return updates
     }
 
     const dto = await httpClient<ApiTodo>(`/todos/${id}`, {
       method: 'PUT',
+      requiresAuth: true,
       body: JSON.stringify(payload),
     })
 
@@ -95,6 +102,7 @@ export const taskRepository = {
 
     await httpClient<ApiTodo & { isDeleted?: boolean }>(`/todos/${id}`, {
       method: 'DELETE',
+      requiresAuth: true,
     })
   },
 }

@@ -1,28 +1,37 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { AuthProvider } from './context/AuthContext'
 import { TaskProvider } from './context/TaskContext'
-import Header from './components/Header'
-import TaskForm from './components/TaskForm'
-import TaskStats from './components/TaskStats'
-import TaskFilters from './components/TaskFilters'
-import TaskList from './components/TaskList'
-import Pagination from './components/Pagination'
-import TaskDetailsModal from './components/TaskDetailsModal'
-import ConfirmDeleteModal from './components/ConfirmDeleteModal'
-import Toast from './components/Toast'
+import AppLayout from './layouts/AppLayout'
+import ProtectedRoute from './components/ProtectedRoute'
+import TasksPage from './pages/TasksPage'
+import TaskDetailsPage from './pages/TaskDetailsPage'
+import LoginPage from './pages/LoginPage'
+import ProfilePage from './pages/ProfilePage'
 
 export default function App() {
   return (
-    <TaskProvider>
-      <div className="container">
-        <Header />
-        <TaskForm />
-        <TaskStats />
-        <TaskFilters />
-        <TaskList />
-        <Pagination />
-      </div>
-      <TaskDetailsModal />
-      <ConfirmDeleteModal />
-      <Toast />
-    </TaskProvider>
+    <BrowserRouter>
+      <AuthProvider>
+        <TaskProvider>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/" element={<Navigate to="/tasks" replace />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/tasks/:taskId" element={<TaskDetailsPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/tasks" replace />} />
+            </Route>
+          </Routes>
+        </TaskProvider>
+      </AuthProvider>
+    </BrowserRouter>
   )
 }

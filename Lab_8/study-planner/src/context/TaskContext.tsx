@@ -1,13 +1,15 @@
 import { useEffect, useState, useCallback, type ReactNode } from 'react'
-import type { Task, FilterStatus, ToastMessage } from '../types/task'
+import type { Task, ToastMessage } from '../types/task'
+import type { TaskFormData } from '../schemas/taskSchema'
 import { taskRepository } from '../repositories/taskRepository'
-import { useLocalStorage } from '../hooks/useLocalStorage'
+import { useAuth } from '../hooks/useAuth'
 import { TaskContext } from './taskContextDef'
 
 const ITEMS_PER_PAGE = 10
 
 export function TaskProvider({ children }: { children: ReactNode }) {
-  // Server state
+  const { isAuthenticated, user } = useAuth()
+
   const [tasks, setTasks] = useState<Task[]>([])
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
@@ -15,16 +17,11 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   const [totalTasks, setTotalTasks] = useState<number>(0)
   const [reloadTrigger, setReloadTrigger] = useState<number>(0)
 
-  // Client / UI state
-  const [filter, setFilter] = useLocalStorage<FilterStatus>('study_planner_filter', 'all')
-  const [editingTask, setEditingTask] = useState<Task | null>(null)
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null)
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
   const [toast, setToast] = useState<ToastMessage | null>(null)
 
   const totalPages = Math.max(1, Math.ceil(totalTasks / ITEMS_PER_PAGE))
 
-  // Завантаження списку з пагінацією та скасуванням через AbortController
   useEffect(() => {
     const controller = new AbortController()
     const skip = (page - 1) * ITEMS_PER_PAGE
@@ -38,7 +35,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
         setTotalTasks(result.total)
       } catch (err) {
         if ((err as Error).name === 'AbortError') return
-        setError((err as Error).message || 'Помилка завантаження завдань із сервера')
+        setError((err as Error).message || 'Помилка завантаження завдань')
       } finally {
         if (!controller.signal.aborted) {
           setIsLoading(false)
@@ -47,20 +44,9 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     }
 
     loadTasks()
-
     return () => controller.abort()
   }, [page, reloadTrigger])
 
-  // Синхронізація заголовка вкладки браузера
-  useEffect(() => {
-    const activeCount = tasks.filter((t) => !t.completed).length
-    document.title =
-      activeCount > 0
-        ? `Study Planner — ${activeCount} active tasks`
-        : 'Study Planner'
-  }, [tasks])
-
-  // Автоматичне приховування Toast
   useEffect(() => {
     if (!toast) return
     const timer = setTimeout(() => setToast(null), toast.duration || 3000)
@@ -74,38 +60,42 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   const dismissToast = () => setToast(null)
   const retryFetch = () => setReloadTrigger((prev) => prev + 1)
 
-  const addTask = async (taskData: Omit<Task, 'id' | 'completed'>) => {
+  const ensureAuthenticated = () => {
+    if (!isAuthenticated || !user) {
+      showToast('Для цієї дії потрібно увійти в систему', 'warning')
+      throw new Error('Unauthorized')
+    }
+  }
+
+  const addTask = async (data: TaskFormData) => {
+    ensureAuthenticated()
     try {
-      const created = await taskRepository.create(taskData)
+      const created = await taskRepository.create(data, user!.username)
       setTasks((prev) => [created, ...prev])
       setTotalTasks((prev) => prev + 1)
       showToast('Завдання успішно створено!')
     } catch (err) {
-      showToast((err as Error).message || 'Не вдалося створити завдання', 'error')
+      showToast((err as Error).message || 'Помилка створення завдання', 'error')
       throw err
     }
   }
 
-  const updateTask = async (taskData: Omit<Task, 'completed'>) => {
+  const updateTask = async (id: number, data: TaskFormData) => {
+    ensureAuthenticated()
     try {
-      const updatedFields = await taskRepository.update(taskData.id, {
-        title: taskData.title,
-        description: taskData.description,
-        category: taskData.category,
-        priority: taskData.priority,
-      })
+      const updatedFields = await taskRepository.update(id, data)
       setTasks((prev) =>
-        prev.map((t) => (t.id === taskData.id ? { ...t, ...updatedFields } : t))
+        prev.map((t) => (t.id === id ? { ...t, ...updatedFields } : t))
       )
-      setEditingTask(null)
-      showToast('Завдання успішно оновлено!')
+      showToast('Завдання оновлено!')
     } catch (err) {
-      showToast((err as Error).message || 'Не вдалося оновити завдання', 'error')
+      showToast((err as Error).message || 'Помилка оновлення завдання', 'error')
       throw err
     }
   }
 
   const toggleTask = async (id: number) => {
+    ensureAuthenticated()
     const target = tasks.find((t) => t.id === id)
     if (!target) return
 
@@ -117,23 +107,22 @@ export function TaskProvider({ children }: { children: ReactNode }) {
       )
       showToast(nextCompleted ? 'Завдання виконано' : 'Завдання повернуто в роботу', 'info')
     } catch (err) {
-      showToast((err as Error).message || 'Помилка оновлення статусу', 'error')
+      showToast((err as Error).message || 'Помилка зміни статусу', 'error')
     }
   }
 
   const confirmDeleteTask = async () => {
+    ensureAuthenticated()
     if (!taskToDelete) return
     const id = taskToDelete.id
     try {
       await taskRepository.delete(id)
       setTasks((prev) => prev.filter((t) => t.id !== id))
       setTotalTasks((prev) => Math.max(0, prev - 1))
-      if (editingTask?.id === id) setEditingTask(null)
-      if (selectedTaskId === id) setSelectedTaskId(null)
       setTaskToDelete(null)
-      showToast('Завдання успішно видалено', 'info')
+      showToast('Завдання видалено', 'info')
     } catch (err) {
-      showToast((err as Error).message || 'Не вдалося видалити завдання', 'error')
+      showToast((err as Error).message || 'Помилка видалення', 'error')
     }
   }
 
@@ -148,15 +137,10 @@ export function TaskProvider({ children }: { children: ReactNode }) {
         totalPages,
         totalTasks,
         setPage,
-        filter,
-        setFilter,
-        editingTask,
-        setEditingTask,
-        selectedTaskId,
-        setSelectedTaskId,
         taskToDelete,
         setTaskToDelete,
         toast,
+        showToast,
         dismissToast,
         addTask,
         updateTask,

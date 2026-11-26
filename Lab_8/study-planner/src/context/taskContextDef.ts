@@ -1,5 +1,6 @@
 import { createContext } from 'react'
-import type { Task, FilterStatus, ToastMessage } from '../types/task'
+import type { Task, ToastMessage } from '../types/task'
+import type { TaskFormData } from '../schemas/taskSchema'
 
 export interface TaskContextType {
   tasks: Task[]
@@ -10,18 +11,13 @@ export interface TaskContextType {
   totalPages: number
   totalTasks: number
   setPage: (page: number) => void
-  filter: FilterStatus
-  setFilter: (filter: FilterStatus) => void
-  editingTask: Task | null
-  setEditingTask: (task: Task | null) => void
-  selectedTaskId: number | null
-  setSelectedTaskId: (id: number | null) => void
   taskToDelete: Task | null
   setTaskToDelete: (task: Task | null) => void
   toast: ToastMessage | null
+  showToast: (text: string, type?: ToastMessage['type']) => void
   dismissToast: () => void
-  addTask: (task: Omit<Task, 'id' | 'completed'>) => Promise<void>
-  updateTask: (task: Omit<Task, 'completed'>) => Promise<void>
+  addTask: (data: TaskFormData) => Promise<void>
+  updateTask: (id: number, data: TaskFormData) => Promise<void>
   toggleTask: (id: number) => Promise<void>
   confirmDeleteTask: () => Promise<void>
 }
